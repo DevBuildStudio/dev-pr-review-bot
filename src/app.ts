@@ -33,7 +33,6 @@ export async function reviewPR(context: Pick<Context,'octokit'|'log'>, owner: st
           const {data} = await context.octokit.repos.getContent({
             owner:headRepo.owner.login, repo:headRepo.name, path:file.filename, ref:pr.head.sha,
           });
-          if (fallbackReason) context.log.warn({key},`[WARN] Static fallback: ${fallbackReason}`);
           if (Array.isArray(data) || data.type !== 'file' || data.encoding !== 'base64' ||
               typeof data.content !== 'string' || data.size > APP_CONFIG.maxStaticFileBytes) {
             throw new Error(`Cannot statically analyze ${file.filename}: expected a text file of at most 1 MiB`);
@@ -41,13 +40,14 @@ export async function reviewPR(context: Pick<Context,'octokit'|'log'>, owner: st
           return Buffer.from(data.content,'base64').toString('utf8');
         },
       });
+      if (fallbackReason) context.log.warn({key},`[WARN] Static fallback: ${fallbackReason}`);
       const body = renderReview(review,files.length-eligible.length+skipped,mode);
       // Reuse existing bot comment instead of spamming a new comment on each synchronize event.
       const comments = await context.octokit.paginate(context.octokit.issues.listComments,{owner,repo,issue_number:number,per_page:100});
       const previous = comments.find((c:any)=>c.body?.includes(APP_CONFIG.reviewCommentMarker) && c.user?.type === 'Bot');
       if (previous) await context.octokit.issues.updateComment({owner,repo,comment_id:previous.id,body});
       else await context.octokit.issues.createComment({owner,repo,issue_number:number,body});
-      context.log.info({key,mode,provider:llm?.provider.id,model:llm?.model,findings:review.findings.length},'[OK] Review published');
+      context.log.info({key,mode,provider:review.provider,model:review.model,findings:review.findings.length},'[OK] Review published');
     } catch (error) { context.log.error({error,key},'[ERROR] Review failed'); throw error; }
     finally { inFlight.delete(key); }
   }
