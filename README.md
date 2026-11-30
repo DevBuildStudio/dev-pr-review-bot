@@ -98,8 +98,8 @@ Supporting files and runtime-dependent skills require a separate, explicitly app
 
 PR comments distinguish static rules from AI-assisted findings, show per-stage counts, list the
 instruction profiles and external commit refs, and retain provider/model attribution. A generic
-loader is tested with mocked GitHub responses; no particular external plugin repository has yet
-been integration-tested.
+loader is tested with mocked GitHub responses and a live, commit-pinned skill/agent fixture
+in the test repository. An arbitrary third-party plugin has not been validated.
 
 Each AI pass receives only profiles configured for that stage. Up to two inference requests are
 made per review, which can increase latency and usage charges. The actual provider/model and
@@ -113,6 +113,10 @@ rejection counts are visible. Duplicate locations are merged only when the categ
 or normalized title also match. Static evidence is retained when AI corroborates it; unrelated
 issues on the same line are not merged. Listed instruction profiles mean supplied guidance,
 not proof that an LLM followed every instruction.
+
+Each AI pass also receives at most 100 validated static findings from its disclosed
+stage/context, with rule IDs to cite when independently corroborating an issue.
+This improves overlap merging without treating every same-line observation as a duplicate.
 
 ## App configuration
 

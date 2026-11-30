@@ -25,9 +25,13 @@ test('code then accessibility AI receive only their own approved profiles and re
       if (accessibility) {
         assert.match(prompt, /static-accessibility-review/);
         assert.doesNotMatch(prompt, /"name":"static-code-review"/);
+        assert.match(prompt, /"ruleId":"jsx-a11y\/alt-text"/);
+        assert.doesNotMatch(prompt, /"ruleId":"no-constant-condition"/);
       } else {
         assert.match(prompt, /"name":"static-code-review"/);
         assert.doesNotMatch(prompt, /"name":"static-accessibility-review"/);
+        assert.match(prompt, /"ruleId":"no-constant-condition"/);
+        assert.doesNotMatch(prompt, /"ruleId":"jsx-a11y\/alt-text"/);
       }
       const stage = accessibility ? 'accessibility' : 'code';
       const skill = instructions.find(

@@ -22,15 +22,30 @@ snapshot below. The Probot/Actions hosting and App-authored summary stay unchang
 
 Validation: the TypeScript build and all 106 tests passed. The independent
 integration review found a redaction-before-truncation defect; it was repaired
-and covered by a credential-boundary regression. Live external-plugin/Copilot
-entitlement and live Checks publication are not established by these mocked tests.
+and covered by a credential-boundary regression.
+
+Live pilot validation in [the test repository](https://github.com/DevBuildStudio/dev-pr-review-bot-test):
+
+- PR 1 reported the expected correctness issue; PR 2 reported zero findings.
+- PR 3 reported four missing-image findings across JSX, HTML, Vue and Svelte,
+  with no findings on the four decorative-image controls.
+- Original App comment IDs were preserved on existing PRs. Commit-pinned external
+  skill and custom-agent fixture discovery succeeded through the GitHub API.
+- Both real local Copilot passes completed using `claude-sonnet-5.5`. Accessibility
+  findings cited the external skill and merged with static rule evidence into four
+  findings. Static evidence is supplied as bounded reference material for corroboration.
+- Hosted Actions correctly retained static results because Copilot access/policy
+  denied inference. Local authentication was not transferred to the runner.
+- Optional Check Runs stayed disabled; live Checks publication and arbitrary
+  third-party plugin compatibility are not established by these tests.
 
 The HTML/Vue/Svelte extension currently checks native image alternatives only
 (`template-a11y/img-alt`), not the full JSX rule set. Dynamic/uncertain patterns
 are explicitly limited; no runtime accessibility certification is implied.
 
-These are local source changes, not a deployed installation or proof of native
-plugin execution. No external plugin scripts, tools, or hooks run. Runtime WCAG
+The feature candidate is published for review and pinned in the test repository,
+not merged or broadly deployed. This is not proof of native plugin execution.
+No external plugin scripts, tools, or hooks run. Runtime WCAG
 verification and distributed orchestration remain out of scope.
 
 ## Primary requirement: skill-driven PR review and left-shift accessibility
@@ -51,8 +66,9 @@ The initial skill-driven implementation added:
 - Changed-line filtering, per-stage counts, static/AI labels, profile/source
   attribution, and explicit runtime/browser/assistive-technology limitations.
 
-Generic-loader verification uses fixture GitHub responses. No real external
-plugin repository was selected. Arbitrary plugin scripts, resources, hooks,
+Generic-loader verification uses fixture GitHub responses and a live controlled
+external fixture in the test repository. No third-party plugin was selected.
+Arbitrary plugin scripts, resources, hooks,
 tools/MCP configuration, or native agent workflows are not executed; external
 Markdown alone cannot create a new deterministic rule.
 
