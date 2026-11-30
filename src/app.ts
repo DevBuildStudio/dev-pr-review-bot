@@ -33,7 +33,6 @@ export async function reviewPR(context: Pick<Context,'octokit'|'log'>, owner: st
           const {data} = await context.octokit.repos.getContent({
             owner:headRepo.owner.login, repo:headRepo.name, path:file.filename, ref:pr.head.sha,
           });
-          if (fallbackReason) context.log.warn({key},`[WARN] Static fallback: ${fallbackReason}`);
           if (Array.isArray(data) || data.type !== 'file' || data.encoding !== 'base64' ||
               typeof data.content !== 'string' || data.size > APP_CONFIG.maxStaticFileBytes) {
             throw new Error(`Cannot statically analyze ${file.filename}: expected a text file of at most 1 MiB`);
@@ -41,6 +40,7 @@ export async function reviewPR(context: Pick<Context,'octokit'|'log'>, owner: st
           return Buffer.from(data.content,'base64').toString('utf8');
         },
       });
+      if (fallbackReason) context.log.warn({key},`[WARN] Static fallback: ${fallbackReason}`);
       const body = renderReview(review,files.length-eligible.length+skipped,mode);
       // Reuse existing bot comment instead of spamming a new comment on each synchronize event.
       const comments = await context.octokit.paginate(context.octokit.issues.listComments,{owner,repo,issue_number:number,per_page:100});
