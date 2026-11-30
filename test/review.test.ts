@@ -78,6 +78,8 @@ test('configured-key mode calls the model and does not fetch full source files',
  assert.ok(llm);
  const result = await reviewChanges([staticFile],{...staticOptions,llm,copilotReviewer:async ()=>{throw new Error('Provider key must bypass Copilot');},loadContent:async ()=>{throw new Error('AI mode uses diffs');}});
  assert.equal(result.mode,'llm');
+ assert.equal(result.review.model,llm.model);
+ assert.match(renderReview(result.review,0,result.mode),new RegExp(`Model used:\\*\\* \\x60${llm.model}\\x60`));
  assert.equal(result.review.findings.length,1);
  assert.equal(request.mock.callCount(),1);
 });
@@ -91,8 +93,10 @@ test('Copilot reviews use diffs and retain changed-line validation',async ()=>{
  });
  assert.equal(result.mode,'copilot');
  assert.equal(result.review.findings.length,1);
- assert.match(result.review.summary,/Copilot SDK review \(test-model\)/);
+ assert.equal(result.review.model,'test-model');
+ assert.equal(result.review.provider,'GitHub Copilot SDK');
  assert.match(renderReview(result.review,0,result.mode),/Copilot AI Review/);
+ assert.match(renderReview(result.review,0,result.mode),/Model used:\*\* `test-model`/);
 });
 
 test('fork privacy gate prevents any Copilot request while allowing static analysis',async ()=>{
@@ -109,6 +113,7 @@ test('static fallback explains unavailable Copilot access in the report',async (
  const result = await reviewChanges([staticFile],staticOptions);
  assert.match(result.review.summary,/No existing Copilot access is available/);
  assert.equal(result.fallbackReason,'No existing Copilot access is available');
+ assert.match(renderReview(result.review,0,result.mode),/Model used:\*\* None \(static analysis only\)/);
 });
 
 test('provider failures do not silently fall back to static analysis',async t=>{

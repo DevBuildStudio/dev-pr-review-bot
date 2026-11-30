@@ -11,18 +11,22 @@ function fixture() {
   let sessionOptions: SessionConfig | undefined;
   let sentPrompt: string | undefined;
   let stopped = 0;
+  const session = {
+    rpc: {
+      model: { getCurrent: async (): Promise<{ modelId?: string }> => ({ modelId: 'test-model' }) },
+    },
+    sendAndWait: async (message: { prompt: string }) => {
+      sentPrompt = message.prompt;
+      return { data: { content: JSON.stringify(review) } };
+    },
+  };
   const client: ReviewCopilotClient = {
     start: async () => {},
     getAuthStatus: async () => ({ isAuthenticated: true }),
     listModels: async () => [{ id: 'test-model' }],
     createSession: async (options) => {
       sessionOptions = options;
-      return {
-        sendAndWait: async (message) => {
-          sentPrompt = message.prompt;
-          return { data: { content: JSON.stringify(review) } };
-        },
-      };
+      return session;
     },
     forceStop: async () => {
       stopped++;
@@ -30,6 +34,17 @@ function fixture() {
   };
   return {
     client,
+    session,
+    emitUsage: (model: string, agentId?: string) =>
+      sessionOptions?.onEvent?.({
+        type: 'assistant.usage',
+        data: { model },
+        agentId,
+        id: 'fixture-usage',
+        parentId: null,
+        timestamp: '2026-01-01T00:00:00.000Z',
+        ephemeral: true,
+      }),
     factory: async (options: CopilotClientOptions) => {
       clientOptions = options;
       return client;
@@ -103,6 +118,24 @@ test('disabled Copilot never loads or starts the SDK', async () => {
   assert.equal(result.kind, 'unavailable');
 });
 
+test('Copilot reports the model actually used, not the requested or default alias', async () => {
+  const f = fixture();
+  f.session.sendAndWait = async () => {
+    f.emitUsage('concrete-review-model');
+    f.emitUsage('subagent-model', 'other-agent');
+    return { data: { content: JSON.stringify(review) } };
+  };
+  const result = await reviewWithCopilot('diff', { COPILOT_MODEL: 'test-model' }, f.factory);
+  assert.equal(result.kind, 'review');
+  if (result.kind === 'review') assert.equal(result.model, 'concrete-review-model');
+
+  const defaultSession = fixture();
+  defaultSession.session.rpc.model.getCurrent = async () => ({ modelId: 'runtime-default-model' });
+  const defaultResult = await reviewWithCopilot('diff', {}, defaultSession.factory);
+  assert.equal(defaultResult.kind, 'review');
+  if (defaultResult.kind === 'review') assert.equal(defaultResult.model, 'runtime-default-model');
+});
+
 test('missing authentication and disabled or inaccessible models never receive the diff', async () => {
   for (const scenario of ['no-auth', 'disabled-model', 'unknown-model']) {
     const f = fixture();
@@ -131,11 +164,9 @@ test('unavailable runtime, denied access and response timeouts return explicit f
     new Error('Timeout after 90000ms waiting for response completion'),
   ]) {
     const f = fixture();
-    f.client.createSession = async () => ({
-      sendAndWait: async () => {
-        throw error;
-      },
-    });
+    f.session.sendAndWait = async () => {
+      throw error;
+    };
     const result = await reviewWithCopilot('diff', {}, f.factory);
     assert.equal(result.kind, 'unavailable');
     if (result.kind === 'unavailable') assert.ok(result.reason.length > 0);
@@ -150,7 +181,7 @@ test('unavailable runtime, denied access and response timeouts return explicit f
 test('malformed output and unexpected SDK failures are errors, never clean static fallbacks', async () => {
   for (const content of ['not json', '{}', '']) {
     const f = fixture();
-    f.client.createSession = async () => ({ sendAndWait: async () => ({ data: { content } }) });
+    f.session.sendAndWait = async () => ({ data: { content } });
     await assert.rejects(
       reviewWithCopilot('diff', {}, f.factory),
       /invalid JSON|invalid review structure|no review content/,
@@ -163,6 +194,12 @@ test('malformed output and unexpected SDK failures are errors, never clean stati
   };
   await assert.rejects(reviewWithCopilot('diff', {}, f.factory), /SDK defect/);
   assert.equal(f.stopped, 1);
+  const noModel = fixture();
+  noModel.session.rpc.model.getCurrent = async () => ({});
+  await assert.rejects(
+    reviewWithCopilot('diff', {}, noModel.factory),
+    /without reporting its model/,
+  );
 });
 
 test('cleanup failures remain explicit and temporary files are still removed', async () => {

@@ -47,7 +47,7 @@ export async function reviewPR(context: Pick<Context,'octokit'|'log'>, owner: st
       const previous = comments.find((c:any)=>c.body?.includes(APP_CONFIG.reviewCommentMarker) && c.user?.type === 'Bot');
       if (previous) await context.octokit.issues.updateComment({owner,repo,comment_id:previous.id,body});
       else await context.octokit.issues.createComment({owner,repo,issue_number:number,body});
-      context.log.info({key,mode,provider:llm?.provider.id,model:llm?.model,findings:review.findings.length},'[OK] Review published');
+      context.log.info({key,mode,provider:review.provider,model:review.model,findings:review.findings.length},'[OK] Review published');
     } catch (error) { context.log.error({error,key},'[ERROR] Review failed'); throw error; }
     finally { inFlight.delete(key); }
   }

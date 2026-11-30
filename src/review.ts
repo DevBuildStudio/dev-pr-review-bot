@@ -6,7 +6,7 @@ import {reviewWithCopilot} from './copilot';
 export {askLLM} from './llm';
 
 export type Finding = { path: string; line: number; severity: 'critical'|'high'|'medium'|'low'; category: 'bug'|'security'|'testing'|'maintainability'; title: string; explanation: string; suggestion?: string };
-export type Review = { summary: string; findings: Finding[]; testRecommendations: string[] };
+export type Review = { summary: string; findings: Finding[]; testRecommendations: string[]; provider?: string; model?: string };
 export type ChangedFile = { filename: string; patch?: string; status?: string };
 
 export function parseAddedLines(patch: string): Set<number> {
@@ -92,14 +92,15 @@ export async function reviewChanges(files: ChangedFile[], options: ReviewOptions
   if (options.llm) {
     const prompt = buildPrompt(files, options);
     const raw = await askLLM(prompt, options.llm);
-    return {review:validateReview(raw,files,options.maxFindings), mode:'llm', skipped:0};
+    return {review:{...validateReview(raw,files,options.maxFindings),provider:options.llm.provider.id,model:options.llm.model}, mode:'llm', skipped:0};
   }
   let fallbackReason = 'Copilot AI review is disabled for untrusted fork PRs';
   if (options.allowCopilot !== false) {
     const copilot = await (options.copilotReviewer || reviewWithCopilot)(buildPrompt(files,options));
     if (copilot.kind === 'review') {
       const review = validateReview(copilot.review,files,options.maxFindings);
-      review.summary = `GitHub Copilot SDK review (${copilot.model}). ${review.summary}`;
+      review.provider = 'GitHub Copilot SDK';
+      review.model = copilot.model;
       return {review,mode:'copilot',skipped:0};
     }
     fallbackReason = copilot.reason;
@@ -149,6 +150,9 @@ export function renderReview(review: Review, skipped: number, mode: ReviewMode =
   return [
     APP_CONFIG.reviewCommentMarker,
     `## ${icon(mode === 'static' ? 'staticReview' : 'review')} ${APP_CONFIG.name} ${mode === 'static' ? 'Static' : mode === 'copilot' ? 'Copilot AI' : 'AI'} Review`,
+    '',
+    `**Provider:** ${mode === 'static' ? 'ESLint' : review.provider || 'Not reported'}`,
+    `**Model used:** ${mode === 'static' ? 'None (static analysis only)' : review.model ? `\`${review.model.replace(/[\x00-\x1f`]/g,'').slice(0,200)}\`` : 'Not reported'}`,
     '',
     `${icon('info')} ${review.summary}`,
     '',
