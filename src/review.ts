@@ -2,6 +2,7 @@ import { ESLint } from 'eslint';
 import tsParser from '@typescript-eslint/parser';
 import {askLLM, type LLMConfig} from './llm';
 import {APP_CONFIG} from './config';
+import {reviewWithCopilot} from './copilot';
 export {askLLM} from './llm';
 
 export type Finding = { path: string; line: number; severity: 'critical'|'high'|'medium'|'low'; category: 'bug'|'security'|'testing'|'maintainability'; title: string; explanation: string; suggestion?: string };
@@ -76,6 +77,8 @@ const staticLinter = new ESLint({
 
 export type ReviewOptions = {
   llm?: LLMConfig;
+  allowCopilot?: boolean;
+  copilotReviewer?: typeof reviewWithCopilot;
   security: boolean;
   tests: boolean;
   maxDiffChars: number;
@@ -83,11 +86,23 @@ export type ReviewOptions = {
   loadContent: (file: ChangedFile) => Promise<string>;
 };
 
-export async function reviewChanges(files: ChangedFile[], options: ReviewOptions): Promise<{review: Review; mode: 'llm'|'static'; skipped: number}> {
+export type ReviewMode = 'llm'|'copilot'|'static';
+
+export async function reviewChanges(files: ChangedFile[], options: ReviewOptions): Promise<{review: Review; mode: ReviewMode; skipped: number; fallbackReason?: string}> {
   if (options.llm) {
     const prompt = buildPrompt(files, options);
     const raw = await askLLM(prompt, options.llm);
     return {review:validateReview(raw,files,options.maxFindings), mode:'llm', skipped:0};
+  }
+  let fallbackReason = 'Copilot AI review is disabled for untrusted fork PRs';
+  if (options.allowCopilot !== false) {
+    const copilot = await (options.copilotReviewer || reviewWithCopilot)(buildPrompt(files,options));
+    if (copilot.kind === 'review') {
+      const review = validateReview(copilot.review,files,options.maxFindings);
+      review.summary = `GitHub Copilot SDK review (${copilot.model}). ${review.summary}`;
+      return {review,mode:'copilot',skipped:0};
+    }
+    fallbackReason = copilot.reason;
   }
   const findings: Finding[] = [];
   let analyzed = 0;
@@ -116,14 +131,14 @@ export async function reviewChanges(files: ChangedFile[], options: ReviewOptions
   const skipped = files.length-analyzed;
   return {
     review:{
-      summary:`Static analysis only (no LLM API key configured). Analyzed ${analyzed} JavaScript/TypeScript file(s) with bot-owned ESLint rules; ${skipped} file(s) skipped. Only findings on added/modified lines are reported. This does not run tests or provide type-aware, security, or AI review.`,
+      summary:`Static analysis only. No provider API key configured. ${fallbackReason}. Analyzed ${analyzed} JavaScript/TypeScript file(s) with bot-owned ESLint rules; ${skipped} file(s) skipped. Only findings on added/modified lines are reported. This does not run tests or provide type-aware, security, or AI review.`,
       findings, testRecommendations:[],
     },
-    mode:'static', skipped,
+    mode:'static', skipped, fallbackReason,
   };
 }
 
-export function renderReview(review: Review, skipped: number, mode: 'llm'|'static' = 'llm'): string {
+export function renderReview(review: Review, skipped: number, mode: ReviewMode = 'llm'): string {
   const icon = (name: keyof typeof APP_CONFIG.icons) => `![${name}](${APP_CONFIG.icons[name]})`;
   const severityIcon = {critical:icon('error'),high:icon('error'),medium:icon('warning'),low:icon('info')};
   const rows = review.findings.map(f=>`| ${severityIcon[f.severity]} ${f.severity.toUpperCase()} | ${f.category} | \`${f.path}:${f.line}\` | **${f.title.replace(/\|/g,'\\|')}** — ${f.explanation.replace(/\|/g,'\\|').replace(/\n/g,' ')} |`);
@@ -133,7 +148,7 @@ export function renderReview(review: Review, skipped: number, mode: 'llm'|'stati
     : '_AI suggestions may be incorrect. Review before applying changes._';
   return [
     APP_CONFIG.reviewCommentMarker,
-    `## ${icon(mode === 'static' ? 'staticReview' : 'review')} ${APP_CONFIG.name} ${mode === 'static' ? 'Static' : 'AI'} Review`,
+    `## ${icon(mode === 'static' ? 'staticReview' : 'review')} ${APP_CONFIG.name} ${mode === 'static' ? 'Static' : mode === 'copilot' ? 'Copilot AI' : 'AI'} Review`,
     '',
     `${icon('info')} ${review.summary}`,
     '',

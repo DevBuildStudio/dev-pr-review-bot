@@ -25,13 +25,15 @@ export async function reviewPR(context: Pick<Context,'octokit'|'log'>, owner: st
       const eligible: ChangedFile[] = files.slice(0,APP_CONFIG.maxFiles).filter((f:any)=> f.patch && !/\.(lock|svg|png|jpg|jpeg|gif|pdf|snap)$/i.test(f.filename)).map((f:any)=>({filename:f.filename,patch:f.patch,status:f.status}));
       if (!eligible.length) return;
       const maxDiffChars = Math.min(Math.max(Number(process.env.MAX_DIFF_CHARS)||45000,1000),100000);
-      const {review,mode,skipped} = await reviewChanges(eligible,{
+      const {review,mode,skipped,fallbackReason} = await reviewChanges(eligible,{
         llm, security:enabled('ENABLE_SECURITY_REVIEW'), tests:enabled('ENABLE_TEST_REVIEW'), maxDiffChars,
+        allowCopilot:!headRepo.fork || process.env.ALLOW_FORK_REVIEWS === 'true',
         maxFindings:Math.min(Math.max(Number(process.env.MAX_FINDINGS)||8,1),30),
         loadContent:async file=>{
           const {data} = await context.octokit.repos.getContent({
             owner:headRepo.owner.login, repo:headRepo.name, path:file.filename, ref:pr.head.sha,
           });
+          if (fallbackReason) context.log.warn({key},`[WARN] Static fallback: ${fallbackReason}`);
           if (Array.isArray(data) || data.type !== 'file' || data.encoding !== 'base64' ||
               typeof data.content !== 'string' || data.size > APP_CONFIG.maxStaticFileBytes) {
             throw new Error(`Cannot statically analyze ${file.filename}: expected a text file of at most 1 MiB`);
