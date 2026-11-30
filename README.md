@@ -16,7 +16,7 @@ A self-hosted TypeScript GitHub App built with **Probot**. With no LLM API key, 
 1. `npm install`; copy `.env.example` to `.env`.
 2. On GitHub, navigate to **Settings → Developer settings → GitHub Apps → New GitHub App**.
 3. Set webhook URL to `https://YOUR_HOST/api/github/webhooks` (the Probot default). Generate a strong webhook secret and download an App private key.
-4. Set permissions: **Pull requests: Read**, **Issues: Write**, **Contents: Read**, **Metadata: Read**. For `/ai-review` permission checks, also set **Administration: Read** only if required by your installation's permission API; use the least privilege that works. Subscribe to **Pull request** and **Issue comment** events.
+4. Set permissions: **Pull requests: Read and write**, **Issues: Write**, **Contents: Read**, **Metadata: Read**. The live pilot received HTTP 403 when posting PR comments with Pull requests set to Read-only. After changing App permissions, approve the change on the existing installation. For `/ai-review` permission checks, also set **Administration: Read** only if required by your installation's permission API; use the least privilege that works. Subscribe to **Pull request** and **Issue comment** events.
 5. Set `APP_ID`, `PRIVATE_KEY` (PEM string with escaped newlines), and `WEBHOOK_SECRET` in `.env`. Leave provider keys unset for static-only reviews, or configure a provider below.
 6. `npm run dev`; expose port 3000 through a public HTTPS tunnel for development. Configure webhook URL to match the exposed endpoint.
 7. Install the App on a **test repository** and open a PR. To trigger a manual review, comment `/ai-review` as a repository writer.
@@ -111,7 +111,7 @@ jobs:
 
 Pin the action to a reviewed full commit SHA. This workflow deliberately does not check out the PR, run its code, load its configuration, or install its dependencies. The action installs only its own pinned bot dependencies, with lifecycle scripts disabled. `pull_request_target` is privileged; do not add untrusted PR checkout or execution steps.
 
-This pilot requires a workflow in each participating repository; installing the App alone does not activate it. Leave webhooks disabled when using only this workflow, to avoid duplicate reviews. The App needs Contents: Read, Pull requests: Read, and Issues: Write for the current summary comments. Native inline reviews are not implemented yet.
+This pilot requires a workflow in each participating repository; installing the App alone does not activate it. Leave webhooks disabled when using only this workflow, to avoid duplicate reviews. Configure Contents: Read, Pull requests: Read and write, and Issues: Write. Approve permission changes on existing installations before rerunning a failed review. Native inline reviews are not implemented yet.
 
 ### Email notifications
 Comments are authored by the installed App (for example, `devbuildstudio-bot[bot]`). GitHub handles notifications; this action does not send email directly. Subscribe to the test PR, and enable email for participating/watching notifications in your [GitHub notification settings](https://github.com/settings/notifications). Actual email delivery depends on each recipient's settings and GitHub delivery; confirm it in the recipient's inbox. A custom sender address requires a separate email provider.
