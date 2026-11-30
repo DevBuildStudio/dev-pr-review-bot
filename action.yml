@@ -1,5 +1,5 @@
 name: DevBuildStudio PR Review Bot
-description: Run static PR reviews as your GitHub App without a webhook server.
+description: Run PR reviews with provider, Copilot SDK, and static fallbacks as your GitHub App.
 inputs:
   app-id:
     description: GitHub App ID.
@@ -28,3 +28,4 @@ runs:
         APP_ID: ${{ inputs.app-id }}
         PRIVATE_KEY: ${{ inputs.private-key }}
         REVIEW_PR_NUMBER: ${{ inputs.pull-request }}
+        COPILOT_GITHUB_TOKEN: ${{ github.token }}

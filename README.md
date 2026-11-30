@@ -1,10 +1,10 @@
 # dev-pr-review-bot — GitHub Review App
 
-A self-hosted TypeScript GitHub App built with **Probot**. With no LLM API key, it runs static JavaScript/TypeScript checks. Configure a provider key for AI PR reviews, Playwright test suggestions, and security-focused feedback. Supports manual `/ai-review` commands. **MVP, not production-hardened.**
+A self-hosted TypeScript GitHub App built with **Probot**. Reviews use a configured provider API key first, otherwise existing authorized GitHub Copilot SDK access, otherwise static JavaScript/TypeScript checks. It never prompts for login or tokens. Supports manual `/ai-review` commands. **MVP, not production-hardened.**
 
 ## Features
 - Reviews opened, updated, reopened, and ready-for-review PRs.
-- Supports OpenAI, Anthropic, Google Gemini, and Mistral; automatically selects static analysis when no API key is configured.
+- Supports OpenAI, Anthropic, Google Gemini, and Mistral, with Copilot SDK and static-analysis fallbacks.
 - Validates finding file paths and new-side diff line numbers to avoid fabricated locations.
 - Publishes one updateable summary comment rather than spamming comments.
 - Accepts `/ai-review` or `/qantra-review` from users with write permissions.
@@ -17,7 +17,7 @@ A self-hosted TypeScript GitHub App built with **Probot**. With no LLM API key, 
 2. On GitHub, navigate to **Settings → Developer settings → GitHub Apps → New GitHub App**.
 3. Set webhook URL to `https://YOUR_HOST/api/github/webhooks` (the Probot default). Generate a strong webhook secret and download an App private key.
 4. Set permissions: **Pull requests: Read and write**, **Issues: Write**, **Contents: Read**, **Metadata: Read**. The live pilot received HTTP 403 when posting PR comments with Pull requests set to Read-only. After changing App permissions, approve the change on the existing installation. For `/ai-review` permission checks, also set **Administration: Read** only if required by your installation's permission API; use the least privilege that works. Subscribe to **Pull request** and **Issue comment** events.
-5. Set `APP_ID`, `PRIVATE_KEY` (PEM string with escaped newlines), and `WEBHOOK_SECRET` in `.env`. Leave provider keys unset for static-only reviews, or configure a provider below.
+5. Set `APP_ID`, `PRIVATE_KEY` (PEM string with escaped newlines), and `WEBHOOK_SECRET` in `.env`. Configure a provider below, or reuse existing Copilot access. For guaranteed static-only reviews, leave provider keys unset and set `ENABLE_COPILOT_REVIEW=false`.
 6. `npm run dev`; expose port 3000 through a public HTTPS tunnel for development. Configure webhook URL to match the exposed endpoint.
 7. Install the App on a **test repository** and open a PR. To trigger a manual review, comment `/ai-review` as a repository writer.
 
@@ -36,7 +36,7 @@ npm run format:check
 ```
 
 ## Architecture
-GitHub webhook → Probot (signature validation) → PR files → provider selection → static analysis or LLM → changed-line findings → GitHub PR summary comment.
+GitHub webhook → Probot (signature validation) → PR files → provider API / Copilot SDK / static selection → changed-line findings → GitHub PR summary comment.
 
 ## App configuration
 `src/config.ts` exports `APP_CONFIG`. The app name and version are read from `package.json`, the single source of truth; comment headings and version footers use these values. The config also holds the target GitHub organization (`DevBuildStudio`), file limits, stable comment marker, and SVG status image URLs (info, warning, error, success, AI review, static review).
@@ -46,6 +46,8 @@ PR comments use Markdown images from GitHub's public [Primer Octicons](https://g
 Changing the package name does not register or rename the GitHub App. Register the `dev-pr-review-bot` slug separately, subject to availability. Publishing the source repository and installing the app on a separate test repository are separate steps.
 
 Local TypeScript imports omit file extensions. TypeScript uses bundler module resolution, and development/production execution uses `tsx`; `npm run build` checks types without emitting JavaScript.
+
+Prettier settings live in `.prettierrc.json`: single quotes, semicolons, two-space indentation, a 100-character print width, trailing commas, and LF line endings. `npm run format` applies them; `npm run format:check` reports formatting differences without changing files.
 
 ## LLM providers
 The provider registry and API adapters live in `src/llm.ts`. These are curated model examples, not a live availability list. The first model is the default; set `LLM_MODEL` to use another model available to your account, including models not listed here.
@@ -57,7 +59,7 @@ The provider registry and API adapters live in `src/llm.ts`. These are curated m
 | `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash`, `gemini-2.5-pro` |
 | `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest`, `mistral-large-latest` |
 
-- No keys: static-only mode; no LLM API request or model charges.
+- No keys: attempt existing Copilot SDK access, then static analysis if that access is unavailable.
 - One provider key: select that provider automatically.
 - Multiple provider keys: require `LLM_PROVIDER`; ambiguous configuration is an error.
 - An explicitly selected provider without its key is an error, not a static fallback.
@@ -72,7 +74,16 @@ MISTRAL_API_KEY=your-own-key
 LLM_MODEL=mistral-small-latest
 ```
 
-Provider usage is billed to the supplied credentials. The app does not supply free LLM inference or use Copilot credentials.
+Provider usage is billed to the supplied credentials. The app does not supply free LLM inference.
+
+## Copilot SDK fallback
+`src/copilot.ts` owns SDK loading, access checks, live model discovery, restricted review sessions, and runtime cleanup. Provider keys always take priority and bypass the SDK. With no provider key, the SDK reuses existing local Copilot/CLI authentication, including an already authenticated GitHub CLI account. It never starts login, asks for a PAT or `GHE_TOKEN`, or opens an authentication flow. Existing authentication does not guarantee a Copilot entitlement.
+
+Set `COPILOT_MODEL` to an enabled model ID returned by the account's live catalog, or leave it unset to use the SDK default. Access depends on the account and organization policy, not every advertised model. Copilot usage can incur account or organization charges.
+
+Review sessions have no tools, repository configuration discovery, file hooks, skills, memory, or cross-session store. The runtime cannot execute PR code. App private keys and other credential environment variables are not passed into the runtime. Missing runtime/authentication, denied access, unavailable models, connection failures, or timeouts cause an explicitly labeled static fallback with a reason in the comment and logs. Invalid review output and unexpected SDK failures fail the review rather than masquerading as a successful AI review.
+
+For organization-owned GitHub Actions workflows, the action passes the automatic workflow token only to the SDK; PR comments still authenticate as the installed App. To permit Copilot requests, the **caller workflow** must grant `copilot-requests: write` alongside `contents: read`, and the organization must enable **Allow use of Copilot CLI billed to the organization**. No additional login or personal-token secret is requested. The example below leaves this additional permission ungranted; if access is unavailable, the bot reports static fallback. See [GitHub's Actions guidance](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli-in-actions).
 
 ## Static-only review
 Static mode fetches supported files at the PR head commit and lints their text with bot-owned ESLint rules. It never checks out code, installs PR dependencies, executes PR code, or loads repository ESLint configuration. Inline ESLint directives cannot override bot rules. Only findings on added/modified lines are retained.
@@ -117,7 +128,7 @@ This pilot requires a workflow in each participating repository; installing the 
 Comments are authored by the installed App (for example, `devbuildstudio-bot[bot]`). GitHub handles notifications; this action does not send email directly. Subscribe to the test PR, and enable email for participating/watching notifications in your [GitHub notification settings](https://github.com/settings/notifications). Actual email delivery depends on each recipient's settings and GitHub delivery; confirm it in the recipient's inbox. A custom sender address requires a separate email provider.
 
 ## Privacy and security
-**Important:** In AI mode, source code diff content is transmitted to the configured LLM provider. Static mode does not send source to an LLM. Obtain repository/organization approval before enabling AI on proprietary code. Store private keys and API keys only in environment secrets, not in source control. Restrict GitHub App installation to selected repositories. Webhook signatures are verified by Probot. Untrusted PR text is explicitly treated as data in the model prompt; this mitigates but does not eliminate prompt injection. Fork reviews are disabled by default in AI mode; isolated static text analysis permits them. Findings are suggestions, not enforcement gates. The app does not execute arbitrary PR code or apply changes.
+**Important:** AI mode transmits source code diffs to the configured provider or GitHub Copilot. Static analysis itself does not send source to an LLM; a Copilot timeout or access denial can occur after an AI request was attempted. For no AI transmission at all, unset provider keys and set `ENABLE_COPILOT_REVIEW=false`. Obtain repository/organization approval before enabling AI on proprietary code. Store private keys and API keys only in environment secrets, not in source control. Restrict GitHub App installation to selected repositories. Webhook signatures are verified by Probot. Untrusted PR text is explicitly treated as data in the model prompt; this mitigates but does not eliminate prompt injection. Fork code is never sent to either AI backend unless `ALLOW_FORK_REVIEWS=true`; isolated static text analysis permits fork PRs. Findings are suggestions, not enforcement gates. The app does not execute arbitrary PR code or apply changes.
 
 ## Current limitations / next steps
 - Findings appear in a PR summary table, **not** native inline review threads.

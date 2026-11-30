@@ -17,6 +17,7 @@ test('counts added increment expressions instead of treating them as file header
 
 const staticOptions: ReviewOptions = {
  security:true, tests:true, maxDiffChars:45000, maxFindings:8,
+ copilotReviewer:async ()=>({kind:'unavailable',reason:'No existing Copilot access is available'}),
  loadContent:async ()=>'if (true) {}\nif (false) {}\n',
 };
 const staticFile = {filename:'src/a.ts',patch:'@@ -1 +1,2 @@\n if (true) {}\n+if (false) {}',status:'modified'};
@@ -75,10 +76,39 @@ test('configured-key mode calls the model and does not fetch full source files',
  const request = t.mock.method(globalThis,'fetch',async ()=>Response.json({choices:[{message:{content:JSON.stringify({summary:'AI result',findings:[finding,{...finding,line:1}],testRecommendations:[]})}}]}));
  const llm = resolveLLMConfig({MISTRAL_API_KEY:'test-key'});
  assert.ok(llm);
- const result = await reviewChanges([staticFile],{...staticOptions,llm,loadContent:async ()=>{throw new Error('AI mode uses diffs');}});
+ const result = await reviewChanges([staticFile],{...staticOptions,llm,copilotReviewer:async ()=>{throw new Error('Provider key must bypass Copilot');},loadContent:async ()=>{throw new Error('AI mode uses diffs');}});
  assert.equal(result.mode,'llm');
  assert.equal(result.review.findings.length,1);
  assert.equal(request.mock.callCount(),1);
+});
+
+test('Copilot reviews use diffs and retain changed-line validation',async ()=>{
+ const finding = {path:'src/a.ts',line:2,severity:'high',category:'bug',title:'Issue',explanation:'Details'};
+ const result = await reviewChanges([staticFile],{
+  ...staticOptions,
+  copilotReviewer:async ()=>({kind:'review',model:'test-model',review:{summary:'Reviewed',findings:[finding,{...finding,line:1}],testRecommendations:[]}}),
+  loadContent:async ()=>{throw new Error('Copilot mode must not fetch full source');},
+ });
+ assert.equal(result.mode,'copilot');
+ assert.equal(result.review.findings.length,1);
+ assert.match(result.review.summary,/Copilot SDK review \(test-model\)/);
+ assert.match(renderReview(result.review,0,result.mode),/Copilot AI Review/);
+});
+
+test('fork privacy gate prevents any Copilot request while allowing static analysis',async ()=>{
+ const result = await reviewChanges([staticFile],{
+  ...staticOptions,allowCopilot:false,
+  copilotReviewer:async ()=>{throw new Error('Fork code must not reach Copilot');},
+ });
+ assert.equal(result.mode,'static');
+ assert.match(result.fallbackReason || '',/untrusted fork/);
+ assert.equal(result.review.findings.length,1);
+});
+
+test('static fallback explains unavailable Copilot access in the report',async ()=>{
+ const result = await reviewChanges([staticFile],staticOptions);
+ assert.match(result.review.summary,/No existing Copilot access is available/);
+ assert.equal(result.fallbackReason,'No existing Copilot access is available');
 });
 
 test('provider failures do not silently fall back to static analysis',async t=>{

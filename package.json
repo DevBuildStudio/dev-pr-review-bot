@@ -14,13 +14,14 @@
     "format:check": "prettier --check src test package.json tsconfig.json README.md"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "dependencies": {
     "probot": "^13.4.0",
     "dotenv": "^16.4.5",
     "eslint": "^9.39.0",
-    "@typescript-eslint/parser": "^8.48.0"
+    "@typescript-eslint/parser": "^8.48.0",
+    "@github/copilot-sdk": "1.0.34"
   },
   "devDependencies": {
     "typescript": "^5.7.3",
