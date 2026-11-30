@@ -81,6 +81,41 @@ Supports `.js`, `.jsx`, `.cjs`, `.mjs`, `.ts`, `.tsx`, `.cts`, and `.mts`. Depen
 
 The limited rule set checks constant conditions/expressions, duplicate branches/keys/cases/arguments, unreachable code, unsafe `finally`, `NaN` comparisons, and invalid `typeof` comparisons. This is not type-aware analysis, a security scanner, or test execution. Reports identify static mode and coverage; zero findings do not mean the whole PR is correct. `ENABLE_SECURITY_REVIEW` and `ENABLE_TEST_REVIEW` affect the AI prompt only.
 
+## GitHub Actions pilot (no webhook server)
+The composite action runs the same review handler on a GitHub-hosted runner and authenticates as your registered GitHub App. Install the App on the target repository. Store its private key as the repository Actions secret `APP_PRIVATE_KEY`, and its numeric App ID as the repository Actions variable `APP_ID`. Never put the key in workflow YAML, commit it, or send it in chat.
+
+Add a workflow on the target repository's default branch:
+```yaml
+name: Bot PR Review
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: PR number to review
+        required: true
+        type: number
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: DevBuildStudio/dev-pr-review-bot@REPLACE_WITH_FULL_COMMIT_SHA
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          pull-request: ${{ inputs.pull_request }}
+```
+
+Pin the action to a reviewed full commit SHA. This workflow deliberately does not check out the PR, run its code, load its configuration, or install its dependencies. The action installs only its own pinned bot dependencies, with lifecycle scripts disabled. `pull_request_target` is privileged; do not add untrusted PR checkout or execution steps.
+
+This pilot requires a workflow in each participating repository; installing the App alone does not activate it. Leave webhooks disabled when using only this workflow, to avoid duplicate reviews. The App needs Contents: Read, Pull requests: Read, and Issues: Write for the current summary comments. Native inline reviews are not implemented yet.
+
+### Email notifications
+Comments are authored by the installed App (for example, `devbuildstudio-bot[bot]`). GitHub handles notifications; this action does not send email directly. Subscribe to the test PR, and enable email for participating/watching notifications in your [GitHub notification settings](https://github.com/settings/notifications). Actual email delivery depends on each recipient's settings and GitHub delivery; confirm it in the recipient's inbox. A custom sender address requires a separate email provider.
+
 ## Privacy and security
 **Important:** In AI mode, source code diff content is transmitted to the configured LLM provider. Static mode does not send source to an LLM. Obtain repository/organization approval before enabling AI on proprietary code. Store private keys and API keys only in environment secrets, not in source control. Restrict GitHub App installation to selected repositories. Webhook signatures are verified by Probot. Untrusted PR text is explicitly treated as data in the model prompt; this mitigates but does not eliminate prompt injection. Fork reviews are disabled by default in AI mode; isolated static text analysis permits them. Findings are suggestions, not enforcement gates. The app does not execute arbitrary PR code or apply changes.
 

@@ -1,0 +1,30 @@
+name: DevBuildStudio PR Review Bot
+description: Run static PR reviews as your GitHub App without a webhook server.
+inputs:
+  app-id:
+    description: GitHub App ID.
+    required: true
+  private-key:
+    description: GitHub App private key, supplied from an Actions secret.
+    required: true
+  pull-request:
+    description: PR number for a manual workflow_dispatch run.
+    required: false
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Install trusted bot dependencies
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --ignore-scripts
+    - name: Review changed files as the GitHub App
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm run review:action
+      env:
+        APP_ID: ${{ inputs.app-id }}
+        PRIVATE_KEY: ${{ inputs.private-key }}
+        REVIEW_PR_NUMBER: ${{ inputs.pull-request }}

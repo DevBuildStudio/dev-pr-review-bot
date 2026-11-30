@@ -1,4 +1,4 @@
-import type { Probot } from 'probot';
+import type { Context, Probot } from 'probot';
 import {renderReview, reviewChanges, type ChangedFile} from './review';
 import {resolveLLMConfig} from './llm';
 import {APP_CONFIG} from './config';
@@ -6,14 +6,15 @@ import {APP_CONFIG} from './config';
 const inFlight = new Set<string>();
 const enabled = (name: string) => process.env[name] !== 'false';
 
-export default function app(probot: Probot) {
-  async function reviewPR(context: any, owner: string, repo: string, number: number) {
+export async function reviewPR(context: Pick<Context,'octokit'|'log'>, owner: string, repo: string, number: number) {
     const key = `${owner}/${repo}#${number}`;
     if (inFlight.has(key)) return;
     inFlight.add(key);
     try {
       const {data: pr} = await context.octokit.pulls.get({owner,repo,pull_number:number});
       if (pr.state !== 'open' || pr.draft) return;
+      const headRepo = pr.head.repo;
+      if (!headRepo) throw new Error('The PR head repository is unavailable');
       const llm = resolveLLMConfig();
       // Avoid sending forked/untrusted PR code to third-party LLMs unless explicitly configured.
       if (llm && pr.head.repo?.fork && process.env.ALLOW_FORK_REVIEWS !== 'true') {
@@ -29,7 +30,7 @@ export default function app(probot: Probot) {
         maxFindings:Math.min(Math.max(Number(process.env.MAX_FINDINGS)||8,1),30),
         loadContent:async file=>{
           const {data} = await context.octokit.repos.getContent({
-            owner:pr.head.repo.owner.login, repo:pr.head.repo.name, path:file.filename, ref:pr.head.sha,
+            owner:headRepo.owner.login, repo:headRepo.name, path:file.filename, ref:pr.head.sha,
           });
           if (Array.isArray(data) || data.type !== 'file' || data.encoding !== 'base64' ||
               typeof data.content !== 'string' || data.size > APP_CONFIG.maxStaticFileBytes) {
@@ -49,6 +50,7 @@ export default function app(probot: Probot) {
     finally { inFlight.delete(key); }
   }
 
+export default function app(probot: Probot) {
   probot.on(['pull_request.opened','pull_request.synchronize','pull_request.reopened','pull_request.ready_for_review'],async context=>{
     const {owner,repo} = context.repo();
     await reviewPR(context,owner,repo,context.payload.pull_request.number);
