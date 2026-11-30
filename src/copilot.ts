@@ -8,6 +8,7 @@ export type CopilotReviewResult =
   { kind: 'review'; review: unknown; model: string } | { kind: 'unavailable'; reason: string };
 
 interface ReviewSession {
+  rpc: { model: { getCurrent(): Promise<{ modelId?: string }> } };
   sendAndWait(
     options: { prompt: string },
     timeout?: number,
@@ -138,6 +139,7 @@ export async function reviewWithCopilot(
         reason: 'No permitted Copilot model is available for this review',
       };
     }
+    let usedModel: string | undefined;
     const session = await withTimeout(
       client.createSession({
         model,
@@ -157,15 +159,22 @@ export async function reviewWithCopilot(
           feedback: 'Tools are disabled for diff-only reviews',
         }),
         systemMessage: { mode: 'replace', content: REVIEW_SYSTEM_PROMPT },
+        onEvent: (event) => {
+          if (event.type === 'assistant.usage' && !event.agentId) usedModel = event.data.model;
+        },
       }),
       20000,
     );
     const response = await withTimeout(session.sendAndWait({ prompt }, 90000), 95000);
     if (!response?.data.content?.trim()) throw new Error('Copilot returned no review content');
+    const review = parseLLMReview(response.data.content, 'copilot');
+    const actualModel =
+      usedModel || (await withTimeout(session.rpc.model.getCurrent(), 5000)).modelId;
+    if (!actualModel) throw new Error('Copilot completed the review without reporting its model');
     return {
       kind: 'review',
-      review: parseLLMReview(response.data.content, 'copilot'),
-      model: model || 'SDK default',
+      review,
+      model: actualModel,
     };
   } catch (error) {
     const reason = unavailableReason(error);

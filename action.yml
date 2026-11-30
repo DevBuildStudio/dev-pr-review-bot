@@ -1,5 +1,5 @@
 name: DevBuildStudio PR Review Bot
-description: Run PR reviews with provider, Copilot SDK, and static fallbacks as your GitHub App.
+description: Run static code and accessibility checks with optional skill-guided AI as your GitHub App.
 inputs:
   app-id:
     description: GitHub App ID.
@@ -10,6 +10,14 @@ inputs:
   pull-request:
     description: PR number for a manual workflow_dispatch run.
     required: false
+  review-plugins:
+    description: JSON array of approved plugin repositories, full commit refs, stages and optional roots.
+    required: false
+    default: '[]'
+  enable-check-runs:
+    description: Create informational code/accessibility Checks. Requires approved Checks write App permission.
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -29,3 +37,5 @@ runs:
         PRIVATE_KEY: ${{ inputs.private-key }}
         REVIEW_PR_NUMBER: ${{ inputs.pull-request }}
         COPILOT_GITHUB_TOKEN: ${{ github.token }}
+        REVIEW_PLUGINS: ${{ inputs.review-plugins }}
+        ENABLE_CHECK_RUNS: ${{ inputs.enable-check-runs }}
