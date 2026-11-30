@@ -1,0 +1,30 @@
+{
+  "name": "dev-pr-review-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted AI pull request reviewer built on Probot",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "build": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "format": "prettier --write src test package.json tsconfig.json README.md",
+    "format:check": "prettier --check src test package.json tsconfig.json README.md"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "probot": "^13.4.0",
+    "dotenv": "^16.4.5",
+    "eslint": "^9.39.0",
+    "@typescript-eslint/parser": "^8.48.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "tsx": "^4.19.2",
+    "@types/node": "^22.10.0",
+    "prettier": "^3.6.2"
+  }
+}

@@ -1,0 +1,101 @@
+# dev-pr-review-bot — GitHub Review App
+
+A self-hosted TypeScript GitHub App built with **Probot**. With no LLM API key, it runs static JavaScript/TypeScript checks. Configure a provider key for AI PR reviews, Playwright test suggestions, and security-focused feedback. Supports manual `/ai-review` commands. **MVP, not production-hardened.**
+
+## Features
+- Reviews opened, updated, reopened, and ready-for-review PRs.
+- Supports OpenAI, Anthropic, Google Gemini, and Mistral; automatically selects static analysis when no API key is configured.
+- Validates finding file paths and new-side diff line numbers to avoid fabricated locations.
+- Publishes one updateable summary comment rather than spamming comments.
+- Accepts `/ai-review` or `/qantra-review` from users with write permissions.
+- Skips fork PRs by default in AI mode, and skips draft PRs and unsupported/binary files.
+- Limits diff context, number of files and findings.
+- Suggests Playwright tests, selector/POM improvements and security checks when relevant.
+
+## Setup
+1. `npm install`; copy `.env.example` to `.env`.
+2. On GitHub, navigate to **Settings → Developer settings → GitHub Apps → New GitHub App**.
+3. Set webhook URL to `https://YOUR_HOST/api/github/webhooks` (the Probot default). Generate a strong webhook secret and download an App private key.
+4. Set permissions: **Pull requests: Read**, **Issues: Write**, **Contents: Read**, **Metadata: Read**. For `/ai-review` permission checks, also set **Administration: Read** only if required by your installation's permission API; use the least privilege that works. Subscribe to **Pull request** and **Issue comment** events.
+5. Set `APP_ID`, `PRIVATE_KEY` (PEM string with escaped newlines), and `WEBHOOK_SECRET` in `.env`. Leave provider keys unset for static-only reviews, or configure a provider below.
+6. `npm run dev`; expose port 3000 through a public HTTPS tunnel for development. Configure webhook URL to match the exposed endpoint.
+7. Install the App on a **test repository** and open a PR. To trigger a manual review, comment `/ai-review` as a repository writer.
+
+## Commands
+```bash
+npm install
+npm run build
+npm test
+npm run dev
+npm run format:check
+# Apply formatting explicitly:
+# npm run format
+# or
+# docker build -t qantra-review .
+# docker run --env-file .env -p 3000:3000 qantra-review
+```
+
+## Architecture
+GitHub webhook → Probot (signature validation) → PR files → provider selection → static analysis or LLM → changed-line findings → GitHub PR summary comment.
+
+## App configuration
+`src/config.ts` exports `APP_CONFIG`. The app name and version are read from `package.json`, the single source of truth; comment headings and version footers use these values. The config also holds the target GitHub organization (`DevBuildStudio`), file limits, stable comment marker, and SVG status image URLs (info, warning, error, success, AI review, static review).
+
+PR comments use Markdown images from GitHub's public [Primer Octicons](https://github.com/primer/octicons) assets, with alternative text and readable status/severity labels. They do not embed inline SVG or data URIs. Image display depends on GitHub's image proxy and asset availability; the text remains meaningful without images. Logs use plain-text status labels, not images.
+
+Changing the package name does not register or rename the GitHub App. Register the `dev-pr-review-bot` slug separately, subject to availability. Publishing the source repository and installing the app on a separate test repository are separate steps.
+
+Local TypeScript imports omit file extensions. TypeScript uses bundler module resolution, and development/production execution uses `tsx`; `npm run build` checks types without emitting JavaScript.
+
+## LLM providers
+The provider registry and API adapters live in `src/llm.ts`. These are curated model examples, not a live availability list. The first model is the default; set `LLM_MODEL` to use another model available to your account, including models not listed here.
+
+| `LLM_PROVIDER` | Key variable | Model examples (default first) |
+|---|---|---|
+| `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini`, `gpt-4.1` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5`, `claude-haiku-4-5` |
+| `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash`, `gemini-2.5-pro` |
+| `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest`, `mistral-large-latest` |
+
+- No keys: static-only mode; no LLM API request or model charges.
+- One provider key: select that provider automatically.
+- Multiple provider keys: require `LLM_PROVIDER`; ambiguous configuration is an error.
+- An explicitly selected provider without its key is an error, not a static fallback.
+- API/network/JSON failures are logged and fail the review; they never silently switch modes.
+- `LLM_BASE_URL` optionally overrides the selected provider's API root, including the version path. Remove any old OpenAI URL override when switching providers. It must support the selected provider's API format.
+- Legacy `LLM_API_KEY` still selects OpenAI-compatible chat completions by default. With an explicit `LLM_PROVIDER`, it supplies that provider's key. A provider-specific key takes precedence.
+- Existing `LLM_MODEL` overrides apply to whichever provider is selected; remove stale overrides when changing providers.
+
+For example:
+```dotenv
+MISTRAL_API_KEY=your-own-key
+LLM_MODEL=mistral-small-latest
+```
+
+Provider usage is billed to the supplied credentials. The app does not supply free LLM inference or use Copilot credentials.
+
+## Static-only review
+Static mode fetches supported files at the PR head commit and lints their text with bot-owned ESLint rules. It never checks out code, installs PR dependencies, executes PR code, or loads repository ESLint configuration. Inline ESLint directives cannot override bot rules. Only findings on added/modified lines are retained.
+
+Supports `.js`, `.jsx`, `.cjs`, `.mjs`, `.ts`, `.tsx`, `.cts`, and `.mts`. Dependency/output directories (`node_modules`, `vendor`, `dist`, `build`, `coverage`), minified JavaScript, deleted files, and unsupported formats are skipped. Supported files larger than 1 MiB or with parsing errors fail the review explicitly.
+
+The limited rule set checks constant conditions/expressions, duplicate branches/keys/cases/arguments, unreachable code, unsafe `finally`, `NaN` comparisons, and invalid `typeof` comparisons. This is not type-aware analysis, a security scanner, or test execution. Reports identify static mode and coverage; zero findings do not mean the whole PR is correct. `ENABLE_SECURITY_REVIEW` and `ENABLE_TEST_REVIEW` affect the AI prompt only.
+
+## Privacy and security
+**Important:** In AI mode, source code diff content is transmitted to the configured LLM provider. Static mode does not send source to an LLM. Obtain repository/organization approval before enabling AI on proprietary code. Store private keys and API keys only in environment secrets, not in source control. Restrict GitHub App installation to selected repositories. Webhook signatures are verified by Probot. Untrusted PR text is explicitly treated as data in the model prompt; this mitigates but does not eliminate prompt injection. Fork reviews are disabled by default in AI mode; isolated static text analysis permits them. Findings are suggestions, not enforcement gates. The app does not execute arbitrary PR code or apply changes.
+
+## Current limitations / next steps
+- Findings appear in a PR summary table, **not** native inline review threads.
+- No persistent queue, retries, rate limiting, metrics dashboard, or distributed locking; use a production job queue for multi-instance deployments.
+- Very large diffs are truncated; files without text patches are skipped.
+- No automatic code changes, autonomous fixes, or GitHub Check Runs yet.
+- Custom endpoints must implement the selected provider's API format. OpenAI-compatible endpoints must support JSON response mode.
+- No automatic Semgrep/Reviewdog integration yet. Run these as separate CI checks initially.
+- Verify GitHub App permission settings and webhook path against the installed Probot version before public deployment.
+
+## Suggested roadmap
+1. Inline review threads and Check Runs with severity thresholds.
+2. Separate deterministic security agent using Semgrep SARIF and test agent using Playwright artifacts.
+3. Queue, durable review runs, audit logging, and per-repo policy YAML.
+4. Human-approved fix agent creating a branch and PR.
+5. Next.js dashboard with runs, agent logs, token spend, and reviewer feedback.
